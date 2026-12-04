@@ -12,6 +12,11 @@ const mocks = vi.hoisted(() => ({
   sendConfirmedEmail: vi.fn(),
   sendUpdatedEmail: vi.fn(),
   sendUpdatedClientEmail: vi.fn(),
+  sendConfirmedTherapistEmail: vi.fn(),
+  sendCompletedEmail: vi.fn(),
+  sendCompletedClientEmail: vi.fn(),
+  sendDeletedEmail: vi.fn(),
+  sendDeletedClientEmail: vi.fn(),
 }));
 
 // Transactions run their callback against the same mock
@@ -33,6 +38,11 @@ vi.mock("@/app/lib/email/booking_email", () => ({
   sendBookingConfirmedEmailToClient: mocks.sendConfirmedEmail,
   sendBookingUpdatedEmailToTherapist: mocks.sendUpdatedEmail,
   sendBookingUpdatedEmailToClient: mocks.sendUpdatedClientEmail,
+  sendBookingConfirmedEmailToTherapist: mocks.sendConfirmedTherapistEmail,
+  sendBookingCompletedEmailToTherapist: mocks.sendCompletedEmail,
+  sendBookingCompletedEmailToClient: mocks.sendCompletedClientEmail,
+  sendBookingDeletedEmailToTherapist: mocks.sendDeletedEmail,
+  sendBookingDeletedEmailToClient: mocks.sendDeletedClientEmail,
 }));
 
 import { ApiError } from "@/app/lib/api/http";
@@ -106,6 +116,11 @@ beforeEach(() => {
   mocks.sendConfirmedEmail.mockResolvedValue({});
   mocks.sendUpdatedEmail.mockResolvedValue({});
   mocks.sendUpdatedClientEmail.mockResolvedValue({});
+  mocks.sendConfirmedTherapistEmail.mockResolvedValue({});
+  mocks.sendCompletedEmail.mockResolvedValue({});
+  mocks.sendCompletedClientEmail.mockResolvedValue({});
+  mocks.sendDeletedEmail.mockResolvedValue({});
+  mocks.sendDeletedClientEmail.mockResolvedValue({});
 });
 
 describe("BookingInputSchema", () => {
@@ -245,34 +260,76 @@ describe("updateBooking", () => {
 });
 
 describe("deleteBooking", () => {
+  // The deleted booking, read back with its client and therapist
+  const DELETED = {
+    ...STORED,
+    massage_type: "thai",
+    duration: 60,
+    date: new Date("2099-01-05T10:00:00Z"),
+    ...PEOPLE,
+  };
+
+  beforeEach(() => {
+    mocks.sql.mockResolvedValue([DELETED]);
+  });
+
   it("deletes by id", async () => {
     await deleteBooking("booking-1");
-    expect(lastQueryValues()).toEqual(["booking-1"]);
+    expect(lastQueryValues()).toContain("booking-1");
   });
 
   it("gives the minutes back for an upcoming session", async () => {
     await deleteBooking("booking-1");
-    expect(mocks.chargeMinutes).toHaveBeenCalledWith(mocks.sql, "user-1", -30);
+    expect(mocks.chargeMinutes).toHaveBeenCalledWith(mocks.sql, "user-1", -60);
   });
 
   it("keeps the minutes of a session that has already started", async () => {
     mocks.sql.mockResolvedValue([
-      { ...STORED, date: new Date("2020-01-06T10:00:00Z") },
+      { ...DELETED, date: new Date("2020-01-06T10:00:00Z") },
     ]);
     await deleteBooking("booking-1");
     expect(mocks.chargeMinutes).not.toHaveBeenCalled();
   });
 
   it("does not refund a canceled booking twice", async () => {
-    mocks.sql.mockResolvedValue([{ ...STORED, status: "canceled" }]);
+    mocks.sql.mockResolvedValue([{ ...DELETED, status: "canceled" }]);
     await deleteBooking("booking-1");
     expect(mocks.chargeMinutes).not.toHaveBeenCalled();
+  });
+
+  it("notifies the therapist and the client", async () => {
+    await deleteBooking("booking-1");
+
+    const emailData = { ...EMAIL_DATA, date: "2099-01-05", time: "10:00" };
+    expect(mocks.sendDeletedEmail).toHaveBeenCalledWith(emailData);
+    expect(mocks.sendDeletedClientEmail).toHaveBeenCalledWith(emailData);
+  });
+
+  it("sends no emails for a session that has already started", async () => {
+    mocks.sql.mockResolvedValue([
+      { ...DELETED, date: new Date("2020-01-06T10:00:00Z") },
+    ]);
+
+    await deleteBooking("booking-1");
+
+    expect(mocks.sendDeletedEmail).not.toHaveBeenCalled();
+    expect(mocks.sendDeletedClientEmail).not.toHaveBeenCalled();
+  });
+
+  it("still deletes when the email fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.sendDeletedClientEmail.mockRejectedValue(new Error("smtp down"));
+
+    await expect(deleteBooking("booking-1")).resolves.toBeUndefined();
+    expect(mocks.sendDeletedEmail).toHaveBeenCalled();
   });
 
   it("reports a missing booking", async () => {
     mocks.sql.mockResolvedValue([]);
     await expectApiError(deleteBooking("booking-1"), 404);
     expect(mocks.chargeMinutes).not.toHaveBeenCalled();
+    expect(mocks.sendDeletedEmail).not.toHaveBeenCalled();
+    expect(mocks.sendDeletedClientEmail).not.toHaveBeenCalled();
   });
 });
 
@@ -293,13 +350,24 @@ describe("setBookingStatus", () => {
     expect(lastQueryValues()).toEqual(
       expect.arrayContaining(["completed", "booking-1"]),
     );
-    expect(mocks.sendConfirmedEmail).not.toHaveBeenCalled();
   });
 
-  it("emails the client when the booking is confirmed", async () => {
+  it("emails the therapist and the client when the booking is confirmed", async () => {
     await setBookingStatus("booking-1", "confirmed");
 
     expect(mocks.sendConfirmedEmail).toHaveBeenCalledWith(EMAIL_DATA);
+    expect(mocks.sendConfirmedTherapistEmail).toHaveBeenCalledWith(EMAIL_DATA);
+    expect(mocks.sendCompletedEmail).not.toHaveBeenCalled();
+    expect(mocks.sendCompletedClientEmail).not.toHaveBeenCalled();
+  });
+
+  it("emails the therapist and the client when the session is completed", async () => {
+    await setBookingStatus("booking-1", "completed");
+
+    expect(mocks.sendCompletedEmail).toHaveBeenCalledWith(EMAIL_DATA);
+    expect(mocks.sendCompletedClientEmail).toHaveBeenCalledWith(EMAIL_DATA);
+    expect(mocks.sendConfirmedEmail).not.toHaveBeenCalled();
+    expect(mocks.sendConfirmedTherapistEmail).not.toHaveBeenCalled();
   });
 
   it("falls back to the type id when the type has no name", async () => {
@@ -334,5 +402,6 @@ describe("setBookingStatus", () => {
     mocks.sql.mockResolvedValue([]);
     await expectApiError(setBookingStatus("booking-1", "confirmed"), 404);
     expect(mocks.sendConfirmedEmail).not.toHaveBeenCalled();
+    expect(mocks.sendConfirmedTherapistEmail).not.toHaveBeenCalled();
   });
 });

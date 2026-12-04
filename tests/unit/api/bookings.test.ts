@@ -63,7 +63,12 @@ const INPUT = {
   massage_type: "thai",
   duration: 60,
 };
-const BOOKING = { id: BOOKING_ID, ...INPUT };
+const BOOKING = {
+  id: BOOKING_ID,
+  ...INPUT,
+  user_id: CLIENT.id,
+  status: "booked",
+};
 
 function request(path: string, init?: { method?: string; body?: unknown }) {
   return new NextRequest(new URL(path, "http://localhost"), {
@@ -211,7 +216,22 @@ describe("/api/bookings/:id", () => {
     expect(unknown.status).toBe(404);
   });
 
-  it("lets only admins update", async () => {
+  it("lets users update their own booking", async () => {
+    const response = await item.PUT(
+      request("/api/bookings/x", { method: "PUT", body: INPUT }),
+      context(),
+    );
+    expect(response.status).toBe(200);
+    expect(mocks.fetchBookingById).toHaveBeenCalledWith(BOOKING_ID, "user-1");
+    expect(mocks.updateBooking).toHaveBeenCalledWith(BOOKING_ID, INPUT);
+  });
+
+  it("forbids users to update a completed booking", async () => {
+    mocks.fetchBookingById.mockResolvedValue({
+      ...BOOKING,
+      status: "completed",
+    });
+
     const response = await item.PUT(
       request("/api/bookings/x", { method: "PUT", body: INPUT }),
       context(),
@@ -220,8 +240,24 @@ describe("/api/bookings/:id", () => {
     expect(mocks.updateBooking).not.toHaveBeenCalled();
   });
 
-  it("updates as admin", async () => {
+  it("answers 404 when a user updates someone else's booking", async () => {
+    mocks.fetchBookingById.mockResolvedValue(undefined);
+
+    const response = await item.PUT(
+      request("/api/bookings/x", { method: "PUT", body: INPUT }),
+      context(),
+    );
+    expect(response.status).toBe(404);
+    expect(mocks.updateBooking).not.toHaveBeenCalled();
+  });
+
+  it("lets admins update any booking, even a completed one", async () => {
     mocks.getRequestUser.mockResolvedValue(ADMIN);
+    mocks.fetchBookingById.mockResolvedValue({
+      ...BOOKING,
+      user_id: "someone-else",
+      status: "completed",
+    });
 
     const response = await item.PUT(
       request("/api/bookings/x", { method: "PUT", body: INPUT }),
@@ -232,7 +268,21 @@ describe("/api/bookings/:id", () => {
     expect(mocks.updateBooking).toHaveBeenCalledWith(BOOKING_ID, INPUT);
   });
 
-  it("lets only admins delete", async () => {
+  it("lets users delete their own booking", async () => {
+    const response = await item.DELETE(
+      request("/api/bookings/x", { method: "DELETE" }),
+      context(),
+    );
+    expect(response.status).toBe(204);
+    expect(mocks.deleteBooking).toHaveBeenCalledWith(BOOKING_ID);
+  });
+
+  it("forbids users to delete a completed booking", async () => {
+    mocks.fetchBookingById.mockResolvedValue({
+      ...BOOKING,
+      status: "completed",
+    });
+
     const response = await item.DELETE(
       request("/api/bookings/x", { method: "DELETE" }),
       context(),
@@ -241,8 +291,13 @@ describe("/api/bookings/:id", () => {
     expect(mocks.deleteBooking).not.toHaveBeenCalled();
   });
 
-  it("deletes as admin", async () => {
+  it("lets admins delete any booking, even a completed one", async () => {
     mocks.getRequestUser.mockResolvedValue(ADMIN);
+    mocks.fetchBookingById.mockResolvedValue({
+      ...BOOKING,
+      user_id: "someone-else",
+      status: "completed",
+    });
 
     const response = await item.DELETE(
       request("/api/bookings/x", { method: "DELETE" }),

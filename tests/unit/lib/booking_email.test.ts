@@ -7,6 +7,11 @@ vi.mock("nodemailer", () => ({
 }));
 
 import {
+  sendBookingCompletedEmailToClient,
+  sendBookingCompletedEmailToTherapist,
+  sendBookingConfirmedEmailToTherapist,
+  sendBookingDeletedEmailToClient,
+  sendBookingDeletedEmailToTherapist,
   sendBookingConfirmedEmailToClient,
   sendBookingCreatedEmailToClient,
   sendBookingEmailToTherapist,
@@ -126,3 +131,52 @@ describe("sendBookingConfirmedEmailToClient", () => {
     expect(message.html).toContain("14:00");
   });
 });
+
+// Every change of a booking reaches both sides; these are the ones the
+// emails above don't cover.
+describe.each([
+  {
+    change: "confirmed",
+    toTherapist: sendBookingConfirmedEmailToTherapist,
+    therapistSubject: "Запись на массаж подтверждена",
+    toClient: sendBookingConfirmedEmailToClient,
+    clientSubject: "Ваша запись подтверждена",
+  },
+  {
+    change: "completed",
+    toTherapist: sendBookingCompletedEmailToTherapist,
+    therapistSubject: "Сеанс массажа завершён",
+    toClient: sendBookingCompletedEmailToClient,
+    clientSubject: "Спасибо за визит",
+  },
+  {
+    change: "deleted",
+    toTherapist: sendBookingDeletedEmailToTherapist,
+    therapistSubject: "Запись на массаж удалена",
+    toClient: sendBookingDeletedEmailToClient,
+    clientSubject: "Ваша запись удалена",
+  },
+])(
+  "booking $change emails",
+  ({ toTherapist, therapistSubject, toClient, clientSubject }) => {
+    it("tells the admin, with the client's details", async () => {
+      await toTherapist(BOOKING);
+
+      const message = lastMessage();
+      expect(message.to).toBe("admin@example.com");
+      expect(message.subject).toBe(therapistSubject);
+      expect(message.html).toContain("anna@example.com");
+      expect(message.html).toContain("вторник, 20 октября");
+    });
+
+    it("tells the client", async () => {
+      await toClient(BOOKING);
+
+      const message = lastMessage();
+      expect(message.to).toBe("anna@example.com");
+      expect(message.subject).toBe(clientSubject);
+      expect(message.html).toContain("Maria");
+      expect(message.html).toContain("14:00");
+    });
+  },
+);

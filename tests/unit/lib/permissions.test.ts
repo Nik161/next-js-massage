@@ -13,10 +13,36 @@ describe("permissions", () => {
     expect(isAdmin(null)).toBe(false);
   });
 
-  it("lets only admins edit bookings", () => {
-    expect(canEditBooking({ role: "admin" })).toBe(true);
-    expect(canEditBooking({ role: "user" })).toBe(false);
-    expect(canEditBooking(undefined)).toBe(false);
+  it("lets admins edit any booking, whatever its status", () => {
+    const admin = { id: "a-1", role: "admin" } as const;
+    expect(canEditBooking(admin, { user_id: "u-1", status: "booked" })).toBe(
+      true,
+    );
+    expect(canEditBooking(admin, { user_id: "u-1", status: "completed" })).toBe(
+      true,
+    );
+  });
+
+  it("lets users edit their own bookings until completed", () => {
+    const user = { id: "u-1", role: "user" } as const;
+    expect(canEditBooking(user, { user_id: "u-1", status: "booked" })).toBe(
+      true,
+    );
+    expect(canEditBooking(user, { user_id: "u-1", status: "confirmed" })).toBe(
+      true,
+    );
+    expect(canEditBooking(user, { user_id: "u-1", status: "completed" })).toBe(
+      false,
+    );
+    expect(canEditBooking(user, { user_id: "u-2", status: "booked" })).toBe(
+      false,
+    );
+  });
+
+  it("lets nobody edit when signed out", () => {
+    expect(
+      canEditBooking(undefined, { user_id: "u-1", status: "booked" }),
+    ).toBe(false);
   });
 
   it("limits regular users to their own bookings", () => {

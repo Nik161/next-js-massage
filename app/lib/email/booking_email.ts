@@ -202,3 +202,65 @@ export async function sendBookingConfirmedEmailToClient(
     }),
   );
 }
+
+export async function sendBookingConfirmedEmailToTherapist(
+  booking: BookingEmailData,
+) {
+  return sendToTherapist("Запись на массаж подтверждена", booking, {
+    label: "Запись подтверждена",
+    note: "Клиент получил письмо с подтверждением.",
+    action: "Открыть записи",
+  });
+}
+
+export async function sendBookingCompletedEmailToTherapist(
+  booking: BookingEmailData,
+) {
+  return sendToTherapist("Сеанс массажа завершён", booking, {
+    label: "Сеанс завершён",
+    note: "Запись отмечена как завершённая.",
+    action: "Открыть записи",
+  });
+}
+
+export async function sendBookingCompletedEmailToClient(
+  booking: BookingEmailData,
+) {
+  return sendEmail(
+    booking.clientEmail,
+    "Спасибо за визит",
+    renderBookingEmail(booking, {
+      subtitle: `${booking.clientName}, спасибо, что были у нас!`,
+      label: "Сеанс завершён",
+      details: bookingDetails(booking),
+      note: "Будем рады видеть вас снова.",
+      action: "Записаться снова",
+    }),
+  );
+}
+
+export async function sendBookingDeletedEmailToTherapist(
+  booking: BookingEmailData,
+) {
+  return sendToTherapist("Запись на массаж удалена", booking, {
+    label: "Запись удалена",
+    note: "Это время снова свободно для записи.",
+    action: "Открыть записи",
+  });
+}
+
+export async function sendBookingDeletedEmailToClient(
+  booking: BookingEmailData,
+) {
+  return sendEmail(
+    booking.clientEmail,
+    "Ваша запись удалена",
+    renderBookingEmail(booking, {
+      subtitle: `${booking.clientName}, ваша запись удалена`,
+      label: "Запись удалена",
+      details: bookingDetails(booking),
+      note: "Если это ошибка, просто запишитесь на удобное время снова.",
+      action: "Записаться снова",
+    }),
+  );
+}

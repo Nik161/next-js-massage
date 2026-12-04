@@ -10,7 +10,7 @@ export default function BookingActions({
   booking: BookingResponse;
   user: User | undefined;
 }) {
-  const canEdit = canEditBooking(user);
+  const canEdit = canEditBooking(user, booking);
 
   return (
     <>

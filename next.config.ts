@@ -1,11 +1,15 @@
 import type { NextConfig } from "next";
 
-// Applied to every response. A CSP is left out for now: the animations and
-// Next's inline scripts would need nonces first.
+// Applied to every response. A full CSP is left out for now: the animations
+// and Next's inline scripts would need nonces first.
 const SECURITY_HEADERS = [
-  // No framing by other sites (clickjacking)
-  { key: "X-Frame-Options", value: "DENY" },
-  { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+  // Framing only by Telegram (the app runs in its iframe) to stop clickjacking.
+  // No X-Frame-Options: it can't allowlist sites, and frame-ancestors wins anyway.
+  {
+    key: "Content-Security-Policy",
+    value:
+      "frame-ancestors 'self' https://t.me https://web.telegram.org https://oauth.telegram.org",
+  },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   {
@@ -31,19 +35,7 @@ const nextConfig: NextConfig = {
     ],
   },
   async headers() {
-    return [
-      // { source: "/:path*", headers: SECURITY_HEADERS },
-      {
-        source: "/(.*)",
-        headers: [
-          {
-            key: "Content-Security-Policy",
-            value:
-              "frame-ancestors 'self' https://t.me https://web.telegram.org https://oauth.telegram.org;",
-          },
-        ],
-      },
-    ];
+    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
   },
 };
 

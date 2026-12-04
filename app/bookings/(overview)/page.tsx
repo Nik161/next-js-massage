@@ -32,6 +32,12 @@ export default async function Page(props: {
             <h1 className="mt-1 font-display text-3xl font-medium text-ink md:text-4xl">
               Ваши <em className="text-terracotta">массажи</em>
             </h1>
+            <p className="mt-2 text-muted">
+              Здравствуйте,{" "}
+              <span className="font-medium text-ink">
+                {user.name || user.email}
+              </span>
+            </p>
           </div>
           <BalanceBadge minutes={user.balance} />
         </div>

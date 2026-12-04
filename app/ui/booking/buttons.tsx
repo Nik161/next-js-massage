@@ -8,7 +8,8 @@ import ConfirmModal from "@/app/ui/shared/confirmModal";
 import { buttonClassName } from "@/app/ui/shared/button";
 import { iconButtonClassName } from "@/app/ui/shared/icon_button";
 
-const ADMIN_ONLY_TITLE = "Доступно только администратору";
+// Users can't change completed bookings; only an admin can.
+const LOCKED_TITLE = "Завершённую запись может изменить только администратор";
 
 export function CreateBooking() {
   return (
@@ -34,7 +35,7 @@ export function UpdateBooking({
     return (
       <span
         aria-disabled="true"
-        title={ADMIN_ONLY_TITLE}
+        title={LOCKED_TITLE}
         className={iconButtonClassName(true)}
       >
         <PencilIcon className="size-4" />
@@ -71,7 +72,7 @@ export function DeleteBooking({
       title="Удалить бронирование?"
       message="Запись будет удалена без возможности восстановления."
       confirmText="Удалить"
-      triggerTitle={disabled ? ADMIN_ONLY_TITLE : "Удалить запись"}
+      triggerTitle={disabled ? LOCKED_TITLE : "Удалить запись"}
       triggerClassName={iconButtonClassName(disabled, "danger")}
       disabled={disabled}
     >

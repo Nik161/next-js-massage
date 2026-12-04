@@ -13,8 +13,13 @@ import { chargeMinutes } from "@/app/lib/balance";
 import { MASSAGE_DURATIONS } from "@/app/constants/massage_durations";
 import {
   type BookingEmailData,
+  sendBookingCompletedEmailToClient,
+  sendBookingCompletedEmailToTherapist,
   sendBookingConfirmedEmailToClient,
+  sendBookingConfirmedEmailToTherapist,
   sendBookingCreatedEmailToClient,
+  sendBookingDeletedEmailToClient,
+  sendBookingDeletedEmailToTherapist,
   sendBookingEmailToTherapist,
   sendBookingUpdatedEmailToClient,
   sendBookingUpdatedEmailToTherapist,
@@ -56,7 +61,10 @@ function getBookingInterval({ date, time, duration }: BookingInput) {
 }
 
 // Friendly early check; the bookings_no_overlap constraint is the real guarantee.
-async function assertBookable(booking: BookingInput, excludeBookingId?: string) {
+async function assertBookable(
+  booking: BookingInput,
+  excludeBookingId?: string,
+) {
   const available = await isSlotAvailable({
     therapistId: booking.therapist_id,
     date: booking.date,
@@ -140,6 +148,25 @@ function toEmailData(
     clientEmail: people.client_email,
     therapistName: people.therapist_name,
   };
+}
+
+// A booking read back from the database, with the people it concerns
+type StoredBookingRow = BookingPeople & {
+  massage_type: string;
+  duration: number;
+  date: Date;
+};
+
+function storedToEmailData(row: StoredBookingRow) {
+  return toEmailData(
+    {
+      massage_type: row.massage_type,
+      duration: row.duration,
+      date: row.date.toISOString().slice(0, 10),
+      time: toSlotTime(row.date),
+    },
+    row,
+  );
 }
 
 // Emails are a nice-to-have: a failure must not break the booking itself.
@@ -239,11 +266,14 @@ export async function updateBooking(id: string, booking: BookingInput) {
 }
 
 export async function deleteBooking(id: string) {
-  await sql.begin(async (tx) => {
-    const rows = await tx<(BalanceRow & { date: Date })[]>`
-      DELETE FROM bookings
-      WHERE id = ${id}
-      RETURNING user_id, duration, status, date
+  const deleted = await sql.begin(async (tx) => {
+    const rows = await tx<(BalanceRow & StoredBookingRow)[]>`
+      WITH changed AS (
+        DELETE FROM bookings
+        WHERE id = ${id}
+        RETURNING user_id, therapist_id, massage_type, duration, status, date
+      )
+      ${withPeople()}
     `;
     assertFound(rows);
 
@@ -252,20 +282,41 @@ export async function deleteBooking(id: string) {
     if (status !== "canceled" && date > salonNow()) {
       await chargeMinutes(tx, user_id, -duration);
     }
+    return rows[0];
   });
+
+  // Removing a session that already took place is just cleanup: nobody needs
+  // to hear about it.
+  if (deleted.date <= salonNow()) return;
+
+  const emailData = storedToEmailData(deleted);
+  await Promise.all([
+    notify(sendBookingDeletedEmailToTherapist, emailData),
+    notify(sendBookingDeletedEmailToClient, emailData),
+  ]);
 }
 
-type StatusUpdateRow = BookingPeople & {
-  massage_type: string;
-  duration: number;
-  date: Date;
-};
+// Who hears about each status change: the admin and the client, always both.
+function statusEmails(status: ManualBookingStatus) {
+  switch (status) {
+    case "confirmed":
+      return [
+        sendBookingConfirmedEmailToTherapist,
+        sendBookingConfirmedEmailToClient,
+      ];
+    case "completed":
+      return [
+        sendBookingCompletedEmailToTherapist,
+        sendBookingCompletedEmailToClient,
+      ];
+  }
+}
 
 export async function setBookingStatus(
   id: string,
   status: ManualBookingStatus,
 ) {
-  const rows = await sql<StatusUpdateRow[]>`
+  const rows = await sql<StoredBookingRow[]>`
     WITH changed AS (
       UPDATE bookings
       SET status = ${status}
@@ -276,19 +327,8 @@ export async function setBookingStatus(
   `;
   assertFound(rows);
 
-  if (status === "confirmed") {
-    const [row] = rows;
-    await notify(
-      sendBookingConfirmedEmailToClient,
-      toEmailData(
-        {
-          massage_type: row.massage_type,
-          duration: row.duration,
-          date: row.date.toISOString().slice(0, 10),
-          time: toSlotTime(row.date),
-        },
-        row,
-      ),
-    );
-  }
+  const emailData = storedToEmailData(rows[0]);
+  await Promise.all(
+    statusEmails(status).map((send) => notify(send, emailData)),
+  );
 }
